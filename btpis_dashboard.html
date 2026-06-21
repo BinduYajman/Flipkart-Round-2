@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTPIS - Parking Enforcement Intelligence</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #080b12;
+  --panel: #10151f;
+  --panel2: #151c28;
+  --line: rgba(255,255,255,.1);
+  --text: #f3f6fb;
+  --muted: #8a95a8;
+  --red: #ff4d4d;
+  --amber: #ffad33;
+  --yellow: #ffd84d;
+  --green: #35d07f;
+  --blue: #4da3ff;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: Inter, Segoe UI, Arial, sans-serif; overflow: hidden; }
+button, input { font: inherit; }
+#topbar {
+  height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 18px;
+  background: rgba(8,11,18,.96); border-bottom: 1px solid var(--line);
+}
+.brand { min-width: 250px; }
+.brand strong { display: block; font-size: 15px; letter-spacing: .4px; }
+.brand span { color: var(--muted); font-size: 11px; }
+.kpis { display: flex; gap: 20px; }
+.kpi b { display: block; font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .7px; }
+.controls { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.controls label { color: var(--muted); font-size: 11px; }
+#hour { width: 150px; accent-color: var(--amber); }
+#hourLabel { min-width: 52px; font-weight: 700; color: var(--amber); font-variant-numeric: tabular-nums; }
+#layout { height: calc(100% - 56px); display: grid; grid-template-columns: 350px 1fr; grid-template-rows: 1fr 220px; }
+#sidebar { grid-row: 1 / 3; background: var(--panel); border-right: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; }
+.section-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+.section-head b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+.section-head span { display: block; margin-top: 4px; font-size: 13px; }
+#search { margin-top: 10px; width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--text); padding: 8px 10px; outline: none; }
+#list { overflow: auto; padding: 8px; }
+.card {
+  border: 1px solid transparent; border-radius: 8px; padding: 10px; margin-bottom: 8px;
+  background: var(--panel2); cursor: pointer;
+}
+.card:hover, .card.selected { border-color: var(--amber); }
+.card-top { display: flex; gap: 8px; align-items: flex-start; }
+.rank { color: var(--muted); width: 32px; font-variant-numeric: tabular-nums; }
+.name { flex: 1; font-weight: 700; line-height: 1.25; font-size: 12px; }
+.score { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.tag { border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; color: var(--text); background: rgba(255,255,255,.04); }
+.bar { height: 4px; background: rgba(255,255,255,.08); border-radius: 4px; overflow: hidden; margin-top: 9px; }
+.bar span { display: block; height: 100%; }
+#mapWrap { position: relative; min-width: 0; }
+#map { height: 100%; width: 100%; background: #070a10; }
+.map-tools { position: absolute; top: 12px; right: 12px; z-index: 700; display: flex; gap: 6px; }
+.tool { border: 1px solid var(--line); border-radius: 6px; background: rgba(16,21,31,.92); color: var(--muted); padding: 7px 10px; cursor: pointer; }
+.tool.active { color: var(--amber); border-color: var(--amber); background: rgba(255,173,51,.12); }
+.note {
+  position: absolute; left: 12px; bottom: 12px; z-index: 700; max-width: 470px; padding: 10px 12px;
+  background: rgba(16,21,31,.92); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 11px; line-height: 1.45;
+}
+#details { grid-column: 2; background: var(--panel); border-top: 1px solid var(--line); display: grid; grid-template-columns: 360px 1fr 360px; gap: 0; min-width: 0; }
+.detail-panel { padding: 14px 16px; border-right: 1px solid var(--line); min-width: 0; }
+.detail-panel:last-child { border-right: 0; }
+.detail-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; margin-bottom: 8px; }
+#selectedName { font-weight: 800; font-size: 15px; line-height: 1.25; margin-bottom: 8px; }
+.metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.metric { background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 8px; }
+.metric b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.metric span { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+canvas { width: 100%; height: 100%; }
+.chartbox { height: 185px; }
+.crit { color: var(--red); }
+.high { color: var(--amber); }
+.med { color: var(--yellow); }
+.low { color: var(--green); }
+@media (max-width: 980px) {
+  html, body { overflow: auto; }
+  #layout { height: auto; grid-template-columns: 1fr; grid-template-rows: 420px 520px auto; }
+  #sidebar { grid-row: auto; max-height: 420px; }
+  #details { grid-column: 1; grid-template-columns: 1fr; }
+  .brand { min-width: 0; }
+  .kpis { display: none; }
+}
+</style>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">
+    <strong>BTPIS Enforcement Intelligence</strong>
+    <span>Parking hotspots ranked using the provided violation dataset only</span>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><b id="kCrit" class="crit">0</b><span>Deploy Now</span></div>
+    <div class="kpi"><b id="kHigh" class="high">0</b><span>Priority</span></div>
+    <div class="kpi"><b id="kAvg">0</b><span>City Score</span></div>
+    <div class="kpi"><b id="kCount">0</b><span>Junctions</span></div>
+  </div>
+  <div class="controls">
+    <label for="hour">Hour</label>
+    <input id="hour" type="range" min="0" max="23" value="8">
+    <span id="hourLabel">08:00</span>
+  </div>
+</header>
+
+<main id="layout">
+  <aside id="sidebar">
+    <div class="section-head">
+      <b>Enforcement Queue</b>
+      <span id="queueSubtitle">Loading provided dataset...</span>
+      <input id="search" type="search" placeholder="Search junction code or name">
+    </div>
+    <div id="list"></div>
+  </aside>
+
+  <section id="mapWrap">
+    <div id="map"></div>
+    <div class="map-tools">
+      <button class="tool active" data-mode="impact">Impact heatmap</button>
+      <button class="tool" data-mode="markers">Priority markers</button>
+      <button class="tool" data-mode="geofence">Geofences</button>
+      <button class="tool" data-mode="route">Patrol route</button>
+    </div>
+    <div class="note" id="methodNote">Loading method note...</div>
+  </section>
+
+  <section id="details">
+    <div class="detail-panel">
+      <div class="detail-title">Selected Hotspot</div>
+      <div id="selectedName">Select a junction</div>
+      <div id="selectedAction" class="tag">No action selected</div>
+      <div id="selectedPS" style="font-size:11px;color:var(--muted);margin-top:5px;margin-bottom:2px;"></div>
+      <div class="metrics" style="margin-top:10px">
+        <div class="metric"><b id="mScore">--</b><span>Predicted congestion</span></div>
+        <div class="metric"><b id="mImpact">--</b><span>Parking impact index</span></div>
+        <div class="metric"><b id="mViol">--</b><span>Avg violations</span></div>
+        <div class="metric"><b id="mBase">--</b><span>Historical baseline</span></div>
+      </div>
+    </div>
+    <div class="detail-panel">
+      <div class="detail-title">24 Hour Forecast</div>
+      <div class="chartbox"><canvas id="scoreChart"></canvas></div>
+    </div>
+    <div class="detail-panel">
+      <div class="detail-title">Impact Components</div>
+      <div class="chartbox"><canvas id="componentChart"></canvas></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const colors = {
+  Critical: "#ff4d4d",
+  High: "#ffad33",
+  Medium: "#ffd84d",
+  Low: "#35d07f"
+};
+
+let data;
+let selectedId = 0;
+let mode = "impact";
+let map;
+let heatLayer;
+let markerLayer;
+let geofenceLayer;
+let routeLayer;
+let scoreChart;
+let componentChart;
+let liveRoutes = {};
+
+const $ = id => document.getElementById(id);
+
+function hour() {
+  return Number($("hour").value);
+}
+
+function hourRecord(junction, h = hour()) {
+  return junction.hourly.find(row => row.hour === h) || junction.hourly[0];
+}
+
+function levelClass(level) {
+  return level === "Critical" ? "crit" : level === "High" ? "high" : level === "Medium" ? "med" : "low";
+}
+
+// BUG 2 FIX: use data-driven thresholds, not hardcoded 28/50/72
+function T() { return window._T || { low_max: 28, medium_max: 50, high_max: 72 }; }
+function scoreLevel(score) {
+  const t = T();
+  if (score > t.high_max)   return "Critical";
+  if (score > t.medium_max) return "High";
+  if (score > t.low_max)    return "Medium";
+  return "Low";
+}
+function scoreLevelClass(score) {
+  const l = scoreLevel(score);
+  return l === "Critical" ? "crit" : l === "High" ? "high" : l === "Medium" ? "med" : "low";
+}
+function scoreColor(score) {
+  const l = scoreLevel(score);
+  return colors[l] || "#35d07f";
+}
+function actionFor(record) {
+  const t = T();
+  if (record.predicted_score > t.high_max)   return "🚨 Deploy tow unit now";
+  if (record.predicted_score > t.medium_max) return "⚡ Priority patrol";
+  if (record.predicted_score > t.low_max)    return "👁 Monitor";
+  return "✓ No immediate action";
+}
+
+function initMap() {
+  map = L.map("map", { center: [12.97, 77.6], zoom: 11, zoomControl: false, attributionControl: false });
+  // Use Mappls tiles if key present (free tier, unlimited tile requests), else CartoDb
+  if (window._MAPPLS_MAP_KEY) {
+    L.tileLayer(
+      `https://apis.mappls.com/advancedmaps/v1/${window._MAPPLS_MAP_KEY}/still_map/1/{z}/{x}/{y}/1/1`,
+      { maxZoom: 18, attribution: "© Mappls" }
+    ).addTo(map);
+  } else {
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", { maxZoom: 19 }).addTo(map);
+  }
+  L.control.zoom({ position: "bottomleft" }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+  geofenceLayer = L.layerGroup().addTo(map);
+  routeLayer = L.layerGroup().addTo(map);
+}
+
+function renderMap() {
+  if (heatLayer) map.removeLayer(heatLayer);
+  markerLayer.clearLayers();
+  geofenceLayer.clearLayers();
+  routeLayer.clearLayers();
+
+  const rows = data.junctions.map(j => ({ junction: j, record: hourRecord(j) }));
+
+  if (mode === "impact") {
+    const points = rows.map(({ junction, record }) => [junction.lat, junction.lng, record.impact_index / 100]);
+    heatLayer = L.heatLayer(points, {
+      radius: 45,
+      blur: 36,
+      maxZoom: 13,
+      gradient: { 0.15: "#204c9a", 0.45: "#ffad33", 0.75: "#ff4d4d", 1: "#ff1f1f" }
+    }).addTo(map);
+  }
+
+  if (mode === "geofence") {
+    rows.forEach(({ junction, record }) => {
+      if (scoreLevel(record.predicted_score) === "Low") return;
+      const color = scoreColor(record.predicted_score);
+      L.circle([junction.lat, junction.lng], {
+        radius: junction.geofence_radius_m || 180,
+        color,
+        weight: 1,
+        fillColor: color,
+        fillOpacity: .08
+      }).addTo(geofenceLayer);
+    });
+  }
+
+  if (mode === "route") {
+    const route = liveRoutes[hour()] || data.patrol_routes.find(item => item.hour === hour());
+    if (route && route.stops.length) {
+      const latlngs = route.geometry && route.geometry.length
+        ? route.geometry
+        : route.stops.map(stop => [stop.lat, stop.lng]);
+      const isMappls = route.mappls_live_route_used === true;
+      L.polyline(latlngs, {
+        color: isMappls ? "#35d07f" : "#4da3ff",
+        weight: isMappls ? 3 : 2,
+        opacity: .85,
+        dashArray: isMappls ? null : "7 6"
+      }).addTo(routeLayer);
+      // Route source badge
+      L.marker(route.start ? [route.start.lat, route.start.lng] : latlngs[0], {
+        icon: L.divIcon({
+          className: "",
+          iconSize: [120, 22], iconAnchor: [0, 0],
+          html: `<div style="background:${isMappls?"#35d07f22":"#4da3ff22"};border:1px solid ${isMappls?"#35d07f":"#4da3ff"};border-radius:4px;padding:2px 7px;font-size:10px;color:${isMappls?"#35d07f":"#4da3ff"};white-space:nowrap">${isMappls?"✓ Mappls live route":"📍 Straight-line estimate"}</div>`
+        })
+      }).addTo(routeLayer);
+      route.stops.forEach((stop, idx) => {
+        const color = colors[stop.level];
+        const icon = L.divIcon({
+          className: "",
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+          html: `<div style="width:30px;height:30px;border-radius:50%;background:#10151f;border:2px solid ${color};display:flex;align-items:center;justify-content:center;color:${color};font-size:12px;font-weight:800">${idx + 1}</div>`
+        });
+        L.marker([stop.lat, stop.lng], { icon })
+          .addTo(routeLayer)
+          .bindPopup(`<strong>Stop ${idx + 1}: ${stop.name}</strong><br>${stop.action}<br>Leg: ${(stop.mappls_leg_km ?? stop.leg_km ?? 0).toFixed(2)} km${stop.mappls_leg_min ? ` · ${stop.mappls_leg_min} min` : ""}<br>${stop.dominant_violation}`);
+      });
+    }
+  }
+
+  rows
+    .sort((a, b) => b.record.predicted_score - a.record.predicted_score)
+    .forEach(({ junction, record }, idx) => {
+      const color = scoreColor(record.predicted_score);
+      const size = mode === "markers" ? Math.max(24, Math.min(48, record.predicted_score / 2)) : 18;
+      if (mode === "route" && scoreLevel(record.predicted_score) === "Low") return;
+      const icon = L.divIcon({
+        className: "",
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color}22;border:2px solid ${color};display:flex;align-items:center;justify-content:center;color:${color};font-size:10px;font-weight:800">${mode === "markers" ? Math.round(record.predicted_score) : ""}</div>`
+      });
+
+      if (mode !== "route") L.marker([junction.lat, junction.lng], { icon })
+        .addTo(markerLayer)
+        .bindPopup(`<strong>#${idx + 1} ${junction.name}</strong><br>${record.level} - ${record.predicted_score}<br>${record.dominant_violation}<br>${actionFor(record)}`)
+        .on("click", () => select(junction.id));
+    });
+}
+
+function renderQueue() {
+  const query = $("search").value.trim().toLowerCase();
+  const items = data.junctions
+    .map(j => ({ junction: j, record: hourRecord(j) }))
+    .filter(({ junction }) => !query || `${junction.code} ${junction.name}`.toLowerCase().includes(query))
+    .sort((a, b) => b.record.predicted_score - a.record.predicted_score);
+
+  const t = T();
+  const crit = items.filter(item => item.record.predicted_score > t.high_max).length;
+  const high = items.filter(item => item.record.predicted_score > t.medium_max && item.record.predicted_score <= t.high_max).length;
+  const avg = items.length ? Math.round(items.reduce((sum, item) => sum + item.record.predicted_score, 0) / items.length) : 0;
+
+  $("kCrit").textContent = crit;
+  $("kHigh").textContent = high;
+  $("kAvg").textContent = avg;
+  $("kCount").textContent = data.meta.junction_count;
+  $("queueSubtitle").textContent = `${crit + high} zones need attention at ${String(hour()).padStart(2, "0")}:00`;
+
+  $("list").innerHTML = items.map(({ junction, record }, idx) => {
+    const color = scoreColor(record.predicted_score);
+    const selected = junction.id === selectedId ? " selected" : "";
+    return `<article class="card${selected}" onclick="select(${junction.id})">
+      <div class="card-top">
+        <div class="rank">#${idx + 1}</div>
+        <div class="name">${junction.name}</div>
+        <div class="score" style="color:${color}">${Math.round(record.predicted_score)}</div>
+      </div>
+      <div class="meta">
+        <span class="tag">${record.level}</span>
+        <span class="tag">${record.dominant_violation}</span>
+        ${junction.police_station ? `<span style="color:var(--muted)">🚔 ${junction.police_station}</span>` : ""}
+        <span>${actionFor(record)}</span>
+      </div>
+      <div class="bar"><span style="width:${record.predicted_score}%;background:${color}"></span></div>
+    </article>`;
+  }).join("");
+}
+
+function renderCharts(junction, record) {
+  const labels = junction.hourly.map(row => `${String(row.hour).padStart(2, "0")}:00`);
+  const scores = junction.hourly.map(row => row.predicted_score);
+  const impacts = junction.hourly.map(row => row.impact_index);
+
+  // BUG 3 FIX: replace canvas DOM element to avoid Chart.js stale-canvas bug
+  // destroy() can silently fail in flex/grid containers; replacing the node is reliable
+  const sc = $("scoreChart");
+  const scNew = document.createElement("canvas");
+  scNew.id = "scoreChart";
+  sc.parentNode.replaceChild(scNew, sc);
+  if (scoreChart) { try { scoreChart.destroy(); } catch(e) {} scoreChart = null; }
+  scoreChart = new Chart($("scoreChart"), {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        { label: "Predicted congestion", data: scores, borderColor: "#ffad33", backgroundColor: "rgba(255,173,51,.14)", fill: true, tension: .35,
+          pointRadius: scores.map((_, i) => i === hour() ? 5 : 0),
+          pointBackgroundColor: "#ffad33" },
+        { label: "Parking impact", data: impacts, borderColor: "#4da3ff", backgroundColor: "transparent", tension: .35,
+          pointRadius: impacts.map((_, i) => i === hour() ? 5 : 0),
+          pointBackgroundColor: "#4da3ff" }
+      ]
+    },
+    options: chartOptions()
+  });
+
+  const cc = $("componentChart");
+  const ccNew = document.createElement("canvas");
+  ccNew.id = "componentChart";
+  cc.parentNode.replaceChild(ccNew, cc);
+  if (componentChart) { try { componentChart.destroy(); } catch(e) {} componentChart = null; }
+  componentChart = new Chart($("componentChart"), {
+    type: "radar",
+    data: {
+      labels: ["Intensity", "Persistence", "Spillover", "Peak exposure", "Violation severity"],
+      datasets: [{
+        label: "Impact contribution",
+        data: [
+          record.impact_components.intensity,
+          record.impact_components.persistence,
+          record.impact_components.spillover,
+          record.impact_components.peak_exposure,
+          record.impact_components.violation_severity
+        ],
+        borderColor: "#ffad33",
+        backgroundColor: "rgba(255,173,51,.22)"
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          min: 0,
+          max: 100,
+          grid: { color: "rgba(255,255,255,.1)" },
+          angleLines: { color: "rgba(255,255,255,.08)" },
+          pointLabels: { color: "#8a95a8", font: { size: 10 } },
+          ticks: { display: false }
+        }
+      }
+    }
+  });
+}
+
+function chartOptions() {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: "#8a95a8", boxWidth: 10, font: { size: 10 } } } },
+    scales: {
+      x: { ticks: { color: "#8a95a8", maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }, grid: { color: "rgba(255,255,255,.04)" } },
+      y: { min: 0, max: 100, ticks: { color: "#8a95a8" }, grid: { color: "rgba(255,255,255,.06)" } }
+    }
+  };
+}
+
+function select(id) {
+  selectedId = id;
+  const junction = data.junctions.find(item => item.id === id) || data.junctions[0];
+  const record = hourRecord(junction);
+  $("selectedName").textContent = junction.name;
+  $("selectedAction").textContent = actionFor(record);
+  // Show police station and risk level under selected junction
+  const psEl = $("selectedPS");
+  if (psEl) {
+    psEl.textContent = junction.police_station
+      ? `🚔 ${junction.police_station}  ·  Risk: ${record.risk_level}`
+      : `Risk: ${record.risk_level}`;
+  }
+  $("mScore").textContent = Math.round(record.predicted_score);
+  $("mScore").className = levelClass(record.level);
+  $("mImpact").textContent = Math.round(record.impact_index);
+  $("mViol").textContent = record.violation_count.toFixed(1);
+  $("mBase").textContent = record.baseline_count.toFixed(1);
+  renderCharts(junction, record);
+  renderQueue();
+}
+
+function renderAll() {
+  $("hourLabel").textContent = `${String(hour()).padStart(2, "0")}:00`;
+  renderMap();
+  renderQueue();
+  select(selectedId);
+}
+
+async function loadLiveRouteForHour() {
+  const h = hour();
+  if (liveRoutes[h]) return;
+  try {
+    const response = await fetch(`/api/mappls/route?hour=${h}`);
+    liveRoutes[h] = await response.json();
+    if (mode === "route") renderMap();
+  } catch (error) {
+    console.warn("Mappls route endpoint unavailable", error);
+  }
+}
+
+async function boot() {
+  const response = await fetch("/api/data");
+  if (!response.ok) throw new Error(`Server returned ${response.status}`);
+  data = await response.json();
+  const mappls = data.meta.mappls;
+  // FIX 6: map_key available for future Mappls GL tile layer if key is set
+  if (mappls.map_key) {
+    window._MAPPLS_MAP_KEY = mappls.map_key;
+  }
+  $("methodNote").textContent = [
+    data.meta.scoring_note,
+    `Records: ${data.meta.record_count}.`,
+    `Latest date: ${data.meta.latest_date}.`,
+    mappls.live_api_enabled
+      ? `Mappls live routes: ENABLED (${mappls.daily_call_limit} calls/day).`
+      : "Mappls live routes: disabled (set MAPPLS_ENABLE_LIVE_API=true to enable)."
+  ].join(" ");
+  // BUG 2 FIX: use data-driven percentile thresholds from server
+  // instead of hardcoded 28/50/72 which assume scores span full 0-100 range
+  if (data.meta.score_thresholds) {
+    window._T = data.meta.score_thresholds;
+  } else {
+    // Fallback: derive from actual junction data
+    const allScores = data.junctions.flatMap(j => j.hourly.map(r => r.predicted_score));
+    allScores.sort((a, b) => a - b);
+    const q = p => allScores[Math.floor(allScores.length * p)] || 0;
+    window._T = { low_max: q(0.25), medium_max: q(0.75), high_max: q(0.95) };
+  }
+  initMap();
+  selectedId = data.junctions[0]?.id ?? 0;
+  renderAll();
+}
+
+$("hour").addEventListener("input", renderAll);
+$("search").addEventListener("input", renderQueue);
+document.querySelectorAll(".tool").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".tool").forEach(item => item.classList.remove("active"));
+    button.classList.add("active");
+    mode = button.dataset.mode;
+    renderMap();
+    if (mode === "route") loadLiveRouteForHour();
+  });
+});
+
+boot().catch(error => {
+  $("queueSubtitle").textContent = "⚠ Could not load /api/data — is app.py running?";
+  $("methodNote").textContent = `Error: ${error.message}. Start the server: python app.py`;
+});
+
+// Auto-refresh predictions every 60 seconds
+setInterval(async () => {
+  try {
+    const response = await fetch("/api/data");
+    if (!response.ok) return;
+    data = await response.json();
+    liveRoutes = {}; // clear cached routes so patrol route re-fetches
+    renderAll();
+  } catch (e) { /* silent — server may be temporarily unavailable */ }
+}, 60000);
+</script>
+</body>
+</html>
